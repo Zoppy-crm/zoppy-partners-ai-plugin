@@ -1,6 +1,6 @@
 ---
 name: zoppy-partners-pedidos
-description: "Envia pedidos para a Partners API da Zoppy (/orders) com o total e as datas que a Zoppy espera. Use ao gerar código que cria, reenvia (PUT), busca, lista ou exclui pedidos; ao montar subtotal, discount e shipping (não existe campo total); ao escolher o status (completed, on-hold, canceled, processing) ou marcar entregue (subStatus); ao decidir createdAt e completedAt; ao ligar itens e cupom usado ao pedido; e ao investigar total negativo, frete descontado duas vezes, pedido fora do período da venda ou itens que sumiram. Gatilhos em inglês: send orders to Zoppy, create or update order, order total, subtotal with shipping, order status, order createdAt, order line items. Não use para autenticação e paginação (veja a skill zoppy-partners-api), cliente (zoppy-partners-clientes), produto (zoppy-partners-produtos), carrinho abandonado (zoppy-partners-carrinho-abandonado), cupons e webhooks (zoppy-partners-cupons-webhooks), loja do pedido (zoppy-partners-lojas) ou vendedor do pedido (zoppy-partners-vendedores)."
+description: "Envia pedidos à Partners API da Zoppy (/orders) com o total e as datas esperados. Use ao gerar código que cria, reenvia (PUT), busca, lista ou exclui pedidos; ao montar subtotal, discount e shipping (não existe campo total); ao escolher o status (completed, on-hold, canceled, processing) ou marcar entregue (subStatus); ao decidir createdAt e completedAt ou enviar carga histórica; ao ligar itens e cupom usado ao pedido; e ao investigar total negativo, frete descontado duas vezes, pedido fora do período da venda ou itens que sumiram. Gatilhos em inglês: send orders to Zoppy, create/update order, order total, subtotal with shipping, order status, order createdAt, order line items. Não use para autenticação e paginação (skill zoppy-partners-api), cliente (zoppy-partners-clientes), produto (zoppy-partners-produtos), carrinho abandonado (zoppy-partners-carrinho-abandonado), cupons e webhooks (zoppy-partners-cupons-webhooks), loja do pedido (zoppy-partners-lojas) ou vendedor do pedido (zoppy-partners-vendedores)."
 ---
 
 # Pedidos na Partners API da Zoppy
@@ -138,10 +138,18 @@ Para sincronizar sem duplicar: `GET /orders/external/{externalId}`; 404 → `POS
 
 ### Automações da conta
 
-Todo `POST` e `PUT` aceito entra no processamento de pedidos da Zoppy segundos depois: registra o uso do cupom e roda as automações de pedido configuradas na conta. Pedido `completed`, e também pedido em outro status se a conta tiver fluxo para ele (um fluxo de pedido `on-hold`, por exemplo), pode disparar um fluxo que cria cupom ou giftback para o telefone do cliente. O cupom aparece segundos depois em `couponCreated` no `GET /orders/{id}` e em `GET /coupons/order/{id}`. O que dispara depende da configuração da conta.
+Todo `POST` e `PUT` aceito entra no processamento de pedidos da Zoppy segundos depois: registra o uso do cupom e roda as automações de pedido configuradas na conta, exceto no pedido antigo criado por `POST` (próxima seção). Pedido `completed`, e também pedido em outro status se a conta tiver fluxo para ele (um fluxo de pedido `on-hold`, por exemplo), pode disparar um fluxo que cria cupom ou giftback para o telefone do cliente. O cupom aparece segundos depois em `couponCreated` no `GET /orders/{id}` e em `GET /coupons/order/{id}`. O que dispara depende da configuração da conta.
 
 - Ao testar, depois de cada pedido espere alguns segundos, liste esses cupons (`GET /coupons/order/{id}` ou `GET /coupons/phone/{telefone}/many`) e apague-os na limpeza (skill `zoppy-partners-cupons-webhooks`).
 - Antes de enviar pedidos reais ou carga histórica, confira com o time da Zoppy quais fluxos estão ligados na conta: o cliente pode receber cupom gerado por esses fluxos.
+
+### Pedido antigo e carga histórica
+
+Um `POST /orders` com data de venda (`createdAt`, ou `completedAt` se `createdAt` faltar) **7 dias ou mais antes do dia do envio** entra como retroativo: é gravado e conta nos relatórios e no histórico do cliente, mas **não dispara fluxo de automação**. Com menos de 7 dias, dispara normalmente. A conta é por dia de calendário no horário de Brasília: num envio em 17/12, venda de 10/12 ou anterior é retroativa; de 11/12 em diante, dispara.
+
+- A janela é de 7 dias sem `provider` ou com `provider` de parceiro (`proprietary`, por exemplo). Com `provider` de integração nativa da Zoppy (`shopify`, `woocommerce` etc.), é de 30 dias.
+- O reprocessamento diário da Zoppy segue a mesma regra: o pedido antigo não dispara depois.
+- **Carga histórica vai por `POST`, com `createdAt` real da venda.** O `PUT` não aplica essa regra: cada `PUT` reprocessa o pedido como venda normal e pode disparar fluxo. Na sincronização (`GET /orders/external/{externalId}` → 404 `POST`, 200 `PUT`), não reenvie por `PUT` pedido antigo que não mudou.
 
 ## Idempotência
 
