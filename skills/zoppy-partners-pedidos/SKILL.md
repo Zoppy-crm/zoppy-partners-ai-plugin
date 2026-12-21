@@ -1,6 +1,6 @@
 ---
 name: zoppy-partners-pedidos
-description: "Envia pedidos à Partners API da Zoppy (/orders) com o total e as datas esperados. Use ao gerar código que cria, reenvia (PUT), busca, lista ou exclui pedidos; ao montar subtotal, discount e shipping (não existe campo total); ao escolher o status (completed, on-hold, canceled, processing) ou marcar entregue (subStatus); ao decidir createdAt e completedAt ou enviar carga histórica; ao ligar itens e cupom usado ao pedido; e ao investigar total negativo, frete descontado duas vezes, pedido fora do período da venda ou itens que sumiram. Gatilhos em inglês: send orders to Zoppy, create/update order, order total, subtotal with shipping, order status, order createdAt, order line items. Não use para autenticação e paginação (skill zoppy-partners-api), cliente (zoppy-partners-clientes), produto (zoppy-partners-produtos), carrinho abandonado (zoppy-partners-carrinho-abandonado), cupons e webhooks (zoppy-partners-cupons-webhooks), loja do pedido (zoppy-partners-lojas) ou vendedor do pedido (zoppy-partners-vendedores)."
+description: "Envia pedidos à Partners API da Zoppy (/orders) com o total e as datas esperados. Use ao gerar código que cria, reenvia (PUT), busca, lista ou exclui pedidos; ao montar subtotal, discount e shipping (não existe campo total); ao escolher o status (completed, on-hold, canceled, processing), marcar entregue (subStatus) ou registrar troca e devolução; ao decidir createdAt e completedAt ou enviar carga histórica; ao ligar itens e cupom usado ao pedido; e ao investigar total negativo, frete descontado duas vezes, pedido fora do período da venda ou itens que sumiram. Gatilhos em inglês: create/update order, subtotal with shipping, order status, order line items, order exchange/return. Não use para autenticação e paginação (skill zoppy-partners-api), cliente (zoppy-partners-clientes), produto (zoppy-partners-produtos), carrinho abandonado (zoppy-partners-carrinho-abandonado), cupons e webhooks (zoppy-partners-cupons-webhooks), loja do pedido (zoppy-partners-lojas) ou vendedor do pedido (zoppy-partners-vendedores)."
 ---
 
 # Pedidos na Partners API da Zoppy
@@ -74,6 +74,7 @@ Aceita exatamente, em minúsculas: `completed` (pago ou confirmado), `on-hold` (
 - `processing` no `POST` é gravado como `on-hold`. No `PUT` fica `processing`. Use `on-hold`.
 - `completedAt` só é gravado com status `completed`; com outro status ele vira `null`.
 - `completed` sem `completedAt`: no `POST` o pedido fica sem `completedAt`; no `PUT` a API mantém o `completedAt` anterior.
+- Não existe status de troca nem de devolução. Devolução total é um `PUT` com `canceled`; veja "Troca e devolução".
 
 ### Pedido entregue: `subStatus`
 
@@ -125,6 +126,30 @@ O `PUT /orders/{id}` recalcula o total e substitui o pedido. Mande o pedido inte
 **Confira o `PUT` lendo de volta.** Um `PUT` enviado poucos segundos depois do `POST` do mesmo pedido às vezes é desfeito: o processamento do `POST` regrava a versão anterior e o `GET` volta com os valores do `POST`, mesmo com o `PUT` tendo respondido 200. Depois do `PUT`, espere alguns segundos, faça `GET /orders/{id}` e, se o pedido não refletir o `PUT`, reenvie.
 
 Para sincronizar sem duplicar: `GET /orders/external/{externalId}`; 404 → `POST /orders`; 200 → `PUT /orders/{id}` com o `id` devolvido.
+
+## Troca e devolução
+
+A API não tem rota nem status de troca ou devolução. Os dois casos são um `PUT /orders/{id}` no pedido original, e o `PUT` substitui todos os itens: a lista `lineItems` enviada vira a lista inteira, e item que ficar de fora é removido.
+
+- **Troca de produto**: `PUT` com o pedido completo depois da troca: em `lineItems`, todos os itens que o pedido passa a ter, inclusive os que não foram trocados; `subtotal`, `discount` e `shipping` novos; o mesmo `status`; e o `createdAt` e o `completedAt` originais, para a data da venda não mudar.
+- **Devolução total**: `PUT` com `status: "canceled"` e o pedido completo, `lineItems` inclusive (sem eles os itens são apagados). Pedido cancelado deixa de contar no histórico de compras do cliente, que só conta pedidos `completed`.
+
+```json
+{
+  "status": "completed",
+  "subtotal": 231.9,
+  "discount": 0,
+  "shipping": 12,
+  "lineItems": [
+    { "productId": "6866cb99-343f-449f-97d8-f7a33d12030a", "quantity": 1 },
+    { "productId": "3f2b8c1e-5d7a-4e9b-a6c4-1b2d3e4f5a6b", "quantity": 1 }
+  ],
+  "createdAt": "2024-03-15T11:10:00-03:00",
+  "completedAt": "2024-03-15T11:30:00-03:00"
+}
+```
+
+Para a devolução total, o mesmo corpo com `"status": "canceled"` e sem `completedAt`.
 
 ## Cliente, itens, cupom, vendedor e loja
 
